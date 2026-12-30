@@ -70,15 +70,24 @@ async function start({ env, port }: Awaited<ReturnType<typeof createEnv>>) {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (server.exitCode !== null) throw new Error(`서버가 시작되지 않았습니다.\n${errors}`)
     try {
-      await send(port, '/api/health')
-      return stop
+      const { status, body } = await send(port, '/api/health')
+      if (status === 200) {
+        assert.deepEqual(JSON.parse(body), { app: 'ops-desk', version: pkg.version })
+        return stop
+      }
+      errors += `상태 확인 API가 ${status}로 응답했습니다.\n`
+      break
     }
-    catch {
+    catch (error) {
+      if (error instanceof assert.AssertionError) {
+        await stop()
+        throw error
+      }
       await new Promise(resolve => setTimeout(resolve, 100))
     }
   }
   await stop()
-  throw new Error(`서버가 응답하지 않습니다.\n${errors}`)
+  throw new Error(`서버가 정상으로 응답하지 않습니다.\n${errors}`)
 }
 
 test('배포본이 응답하고 요청 검사가 적용된다', async () => {

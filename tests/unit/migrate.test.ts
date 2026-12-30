@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
 import { openDatabase } from '../../server/database/migrate.ts'
 
@@ -39,6 +42,7 @@ function setup(t: TestContext) {
 
   return {
     dataDir,
+    migrations,
     databaseDir: join(dataDir, 'database'),
     databaseFile: join(dataDir, 'database', 'ops-desk.db'),
     backupDir: join(dataDir, 'backups'),
@@ -158,29 +162,99 @@ test('이력 파일이 없으면 열지 않고 DB도 만들지 않는다', (t) =
   assert.equal(existsSync(context.dataDir), false)
 })
 
-test('README의 절차로 사본을 복원하고 다시 원래대로 되돌린다', (t) => {
+test('같은 이름의 사본이 있으면 덮어쓰지 않고 DB도 바꾸지 않는다', (t) => {
   const context = setup(t)
   seed(context)
-  const changed = context.open(CREATE, REBUILD)
-  changed.exec('INSERT INTO parent VALUES (2, \'new\')')
-  changed.close()
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 3, 4, 5) })
+  mkdirSync(context.backupDir)
+  const existing = join(context.backupDir, 'ops-desk-20260102-030405.db')
+  writeFileSync(existing, 'keep')
 
-  const setAside = (name: string) => {
-    const folder = join(context.dataDir, name)
-    mkdirSync(folder)
-    for (const file of readdirSync(context.databaseDir)) renameSync(join(context.databaseDir, file), join(folder, file))
-    return folder
+  assert.throws(() => context.open(CREATE, REBUILD), { code: 'EEXIST' })
+  assert.equal(readFileSync(existing, 'utf8'), 'keep')
+  assert.deepEqual(readdirSync(context.backupDir), ['ops-desk-20260102-030405.db'])
+  assertUnchanged(context)
+})
+
+test('여러 프로세스가 같은 초에 시작해도 변경 전 사본이 보존된다', async (t) => {
+  const context = setup(t)
+  seed(context)
+  // 마이그레이션 파일만 준비하고 DB는 seed 상태로 둔다.
+  writeFileSync(join(context.migrations, `${REBUILD[0]}.sql`), REBUILD[1])
+  writeFileSync(join(context.migrations, 'meta', '_journal.json'), JSON.stringify({
+    entries: [CREATE, REBUILD].map(([tag], idx) => ({ idx, tag, when: idx + 1, breakpoints: true })),
+  }))
+
+  const startAt = Date.now() + 1500
+  const script = `
+    import { openDatabase } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../../server/database/migrate.ts')).href)}
+    while (Date.now() < ${startAt}) {}
+    const RealDate = Date
+    globalThis.Date = class extends RealDate { constructor() { super(2026, 0, 2, 3, 4, 5) } }
+    openDatabase(${JSON.stringify(context.dataDir)}, ${JSON.stringify(context.migrations)}).close()
+  `
+  const exits = await Promise.all(Array.from({ length: 6 }, async () => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' })
+    const [code] = await once(child, 'exit')
+    return code as number
+  }))
+  assert.ok(exits.includes(0), '하나 이상은 성공해야 한다')
+
+  assert.deepEqual(readdirSync(context.backupDir), ['ops-desk-20260102-030405.db'])
+  const copy = new Database(join(context.backupDir, 'ops-desk-20260102-030405.db'), { readonly: true })
+  assert.deepEqual(columns(copy, 'parent'), ['id'])
+  copy.close()
+
+  const db = context.open(CREATE, REBUILD)
+  assert.equal(count(db, 'child'), 1)
+  assert.equal(count(db, '__drizzle_migrations'), 2)
+  db.close()
+})
+
+test('README의 절차로 복원하고 되돌려도 WAL에만 있던 데이터가 남는다', (t) => {
+  const context = setup(t)
+  seed(context)
+  context.open(CREATE, REBUILD).close()
+
+  const move = (from: string, to: string) => {
+    mkdirSync(to, { recursive: true })
+    for (const file of readdirSync(from)) renameSync(join(from, file), join(to, file))
+  }
+  const copyAll = (from: string, to: string) => {
+    mkdirSync(to, { recursive: true })
+    for (const file of readdirSync(from)) copyFileSync(join(from, file), join(to, file))
   }
 
-  const original = setAside('original')
+  // 비정상 종료 상태를 만든다: 새 데이터가 WAL에만 있고 WAL 파일이 남아 있다.
+  const live = new Database(context.databaseFile)
+  live.pragma('wal_autocheckpoint = 0')
+  live.exec('INSERT INTO parent VALUES (2, \'wal-only\')')
+  const crashed = join(context.dataDir, 'crashed')
+  mkdirSync(crashed)
+  for (const file of ['ops-desk.db', 'ops-desk.db-wal']) copyFileSync(join(context.databaseDir, file), join(crashed, file))
+  live.close()
+  rmSync(context.databaseDir, { recursive: true })
+  copyAll(crashed, context.databaseDir)
+  assert.ok(statSync(join(context.databaseDir, 'ops-desk.db-wal')).size > 0)
+
+  // DB 본체만 옮기면 이 데이터를 잃는다.
+  const mainOnly = join(context.dataDir, 'main-only.db')
+  copyFileSync(context.databaseFile, mainOnly)
+  const partial = new Database(mainOnly)
+  assert.equal(count(partial, 'parent'), 1)
+  partial.close()
+
+  const original = join(context.dataDir, 'original')
+  move(context.databaseDir, original)
   copyFileSync(join(context.backupDir, readdirSync(context.backupDir)[0]!), context.databaseFile)
   const restored = context.open(CREATE)
+  assert.deepEqual(columns(restored, 'parent'), ['id'])
   assert.equal(count(restored, 'parent'), 1)
   restored.close()
 
-  setAside('trial')
-  for (const file of readdirSync(original)) copyFileSync(join(original, file), join(context.databaseDir, file))
+  move(context.databaseDir, join(context.dataDir, 'trial'))
+  copyAll(original, context.databaseDir)
   const reverted = context.open(CREATE, REBUILD)
-  assert.equal(count(reverted, 'parent'), 2)
+  assert.equal(reverted.prepare('SELECT name FROM parent WHERE id = 2').pluck().get(), 'wal-only')
   reverted.close()
 })

@@ -77,14 +77,26 @@ function createBackup(db: Database.Database, dataDir: string) {
   const backupDir = join(dataDir, 'backups')
   mkdirSync(backupDir, { recursive: true })
 
+  // 빈 파일로 이름을 먼저 차지한다. 이미 있으면 실패하므로 기존 사본을 덮어쓰지 않고,
+  // 동시에 실행된 프로세스와 임시 파일을 공유하지도 않는다.
   const target = join(backupDir, `ops-desk-${timestamp(new Date())}.db`)
-  if (existsSync(target)) throw new Error(`같은 이름의 DB 사본이 이미 있습니다: ${target}`)
+  closeSync(openSync(target, 'wx'))
 
   const temporary = `${target}.tmp`
-  rmSync(temporary, { force: true })
-  db.prepare('VACUUM INTO ?').run(temporary)
+  try {
+    db.prepare('VACUUM INTO ?').run(temporary)
+    verifyBackup(temporary)
+    renameSync(temporary, target)
+  }
+  catch (error) {
+    rmSync(temporary, { force: true })
+    rmSync(target, { force: true })
+    throw error
+  }
+}
 
-  const copy = new Database(temporary, { readonly: true })
+function verifyBackup(file: string) {
+  const copy = new Database(file, { readonly: true })
   try {
     if (copy.pragma('quick_check', { simple: true }) !== 'ok') {
       throw new Error('DB 사본이 손상되어 DB 변경을 중단했습니다.')
@@ -94,14 +106,13 @@ function createBackup(db: Database.Database, dataDir: string) {
     copy.close()
   }
 
-  const handle = openSync(temporary, 'r+')
+  const handle = openSync(file, 'r+')
   try {
     fsyncSync(handle)
   }
   finally {
     closeSync(handle)
   }
-  renameSync(temporary, target)
 }
 
 function timestamp(date: Date) {
