@@ -161,7 +161,7 @@ sealed class TrayApp : ApplicationContext
             findingWindow = true;
             RunInBackground(delegate
             {
-                BrowserWindow found = BrowserWindow.WaitForNew(existing);
+                BrowserWindow found = BrowserWindow.WaitForNew(existing, options.Port);
                 ui.Post(delegate { window = found; findingWindow = false; }, null);
             });
             return;

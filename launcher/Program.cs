@@ -89,7 +89,7 @@ static class Program
 
 sealed class Options
 {
-    const int DefaultPort = 47831;
+    public const int DefaultPort = 47831;
 
     public string DataDir;
     /// <summary>같은 데이터 폴더인지 비교하는 실제 경로</summary>

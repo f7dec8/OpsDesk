@@ -2,7 +2,7 @@
 import { ko } from '@nuxt/ui/locale'
 
 useHead({
-  title: 'Ops Desk',
+  title: windowTitle(),
   htmlAttrs: { lang: 'ko' },
 })
 </script>

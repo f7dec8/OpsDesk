@@ -237,7 +237,7 @@ db.pragma('foreign_keys = ON')
 ### 구성
 
 - `ssr: false`로 한다. 로컬 단일 사용자 앱이라 서버 렌더링의 이점이 없다.
-- `app.vue`: `UApp`에 한국어 locale(`@nuxt/ui/locale`의 `ko`)을 적용하고 문서 언어를 `ko`로 지정한다.
+- `app.vue`: `UApp`에 한국어 locale(`@nuxt/ui/locale`의 `ko`)을 적용하고 문서 언어를 `ko`로 지정한다. 창 제목은 `Ops Desk`이며, 기본 포트(`47831`)가 아니면 `Ops Desk (<포트>)`로 표시한다. 런처가 창을 구분하는 데 사용한다.
 - `layouts/default.vue`: `UDashboardGroup` 안에 접을 수 있는 `UDashboardSidebar`와 페이지 영역을 둔다.
   - 위쪽에 앱 이름, 가운데에 `UNavigationMenu`, 아래쪽에 버전을 표시한다.
   - `storage="local"`, `storage-key="ops-desk"`로 지정한다. 기본값인 쿠키는 같은 PC의 다른 로컬 서버와 공유된다.
