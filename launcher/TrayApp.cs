@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -14,6 +15,10 @@ sealed class TrayApp : ApplicationContext
 {
     const int StopTimeout = 10000;
     const int SessionEndTimeout = 3000;
+    const uint EarlyShutdownLevel = 0x300; // 일반 프로그램의 기본값은 0x280이고, 높을수록 먼저 신호를 받는다.
+
+    [DllImport("kernel32")]
+    static extern bool SetProcessShutdownParameters(uint level, uint flags);
 
     public static readonly string Version = ((AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
         Assembly.GetExecutingAssembly(), typeof(AssemblyInformationalVersionAttribute))).InformationalVersion;
@@ -79,6 +84,8 @@ sealed class TrayApp : ApplicationContext
             return;
         }
 
+        // Windows가 끝날 때 서버보다 먼저 신호를 받아야 서버를 정상 종료할 수 있다. 서버가 같은 값을 물려받지 않게 실행한 뒤에 바꾼다.
+        SetProcessShutdownParameters(EarlyShutdownLevel, 0);
         RunInBackground(WaitUntilReady);
         RunInBackground(delegate
         {
