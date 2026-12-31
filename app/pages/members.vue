@@ -33,31 +33,10 @@ async function onSaved() {
 }
 
 const removeOpen = ref(false)
-const removing = ref(false)
-const removeFailure = ref('')
 
-function confirmRemove() {
-  removeFailure.value = ''
-  removeOpen.value = true
-}
-
-async function remove() {
-  if (removing.value || !selected.value) return
-  removing.value = true
-  removeFailure.value = ''
-  try {
-    await $fetch(`/api/members/${selected.value.id}`, { method: 'DELETE' })
-    removeOpen.value = false
-    formOpen.value = false
-    toast.add({ title: '삭제했습니다.', color: 'success' })
-    await refresh()
-  }
-  catch (error) {
-    removeFailure.value = errorMessage(error)
-  }
-  finally {
-    removing.value = false
-  }
+async function onDeleted() {
+  formOpen.value = false
+  await refresh()
 }
 </script>
 
@@ -114,27 +93,15 @@ async function remove() {
         </template>
       </UTable>
 
-      <MemberForm v-model:open="formOpen" :member="selected" @saved="onSaved" @remove="confirmRemove" />
-
-      <UModal
+      <MemberForm v-model:open="formOpen" :member="selected" @saved="onSaved" @remove="removeOpen = true" />
+      <DeleteModal
         v-model:open="removeOpen"
         title="인력 삭제"
         :description="`'${selected?.name}'을(를) 삭제할까요? 되돌릴 수 없습니다.`"
-        :dismissible="!removing"
-        :close="{ disabled: removing }"
-        :ui="{ footer: 'justify-end' }"
-      >
-        <template #body>
-          <p class="text-sm">
-            업무에서 빠진 인력은 삭제하는 대신 철수일을 입력하세요.
-          </p>
-          <UAlert v-if="removeFailure" color="error" variant="subtle" icon="i-lucide-circle-alert" class="mt-4" :title="removeFailure" />
-        </template>
-        <template #footer>
-          <UButton label="취소" color="neutral" variant="outline" :disabled="removing" @click="removeOpen = false" />
-          <UButton label="삭제" color="error" :loading="removing" @click="remove" />
-        </template>
-      </UModal>
+        hint="업무에서 빠진 인력은 삭제하는 대신 철수일을 입력하세요."
+        :url="`/api/members/${selected?.id}`"
+        @deleted="onDeleted"
+      />
     </template>
   </UDashboardPanel>
 </template>

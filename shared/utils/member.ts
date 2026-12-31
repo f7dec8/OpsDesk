@@ -1,15 +1,14 @@
 import { z } from 'zod'
+import { INVALID_INPUT, textField } from './validation.ts'
 
-const INVALID = '입력 내용이 올바르지 않습니다.'
 const INVALID_END_DATE = '철수일이 올바르지 않습니다.'
-const text = (label: string, max: number) => z.string(INVALID).trim().max(max, `${label}: ${max}자까지 입력할 수 있습니다.`)
 
 export const memberSchema = z.object({
-  name: text('이름', 50).min(1, '이름을 입력하세요.'),
-  phone: text('연락처', 100),
+  name: textField('이름', 50).min(1, '이름을 입력하세요.'),
+  phone: textField('연락처', 100),
   endDate: z.union([z.literal(''), z.iso.date(INVALID_END_DATE)], INVALID_END_DATE),
-  note: text('비고', 2000),
-}, INVALID)
+  note: textField('비고', 2000),
+}, INVALID_INPUT)
 
 export type MemberInput = z.infer<typeof memberSchema>
 export type Member = MemberInput & { id: number }
