@@ -16,6 +16,8 @@
     "typecheck": "nuxt prepare && vue-tsc -b --noEmit",
     "test": "node --test \"tests/unit/*.test.ts\"",
     "test:smoke": "node --test \"tests/smoke/*.test.ts\"",
+    "package": "node scripts/package.ts",
+    "test:launcher": "node --test \"tests/launcher/*.test.ts\"",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

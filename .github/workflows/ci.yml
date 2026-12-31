@@ -24,3 +24,5 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm test:smoke
+      - run: pnpm package
+      - run: pnpm test:launcher

@@ -303,7 +303,7 @@ db.pragma('foreign_keys = ON')
 
 **개발 서버 확인**: `HOST`, `NUXT_HOST`, `NITRO_HOST`를 `0.0.0.0`으로, `PORT`, `NUXT_PORT`, `NITRO_PORT`를 다른 값으로 두고 `pnpm dev`를 실행해도 `127.0.0.1:47833`에서만 열리는지 5단계에서 한 번 직접 확인한다. CI에는 넣지 않는다.
 
-**CI**: `main` push와 pull request에서 `windows-latest`로 설치, 타입 검사, 단위 테스트, 빌드, smoke 테스트를 실행한다. Node.js는 26.15.1로 고정하고 권한은 `contents: read`만 준다. 릴리즈는 포함하지 않는다.
+**CI**: `main` push와 pull request에서 `windows-latest`로 설치, 타입 검사, 단위 테스트, 빌드, smoke 테스트, 패키징, 런처 테스트를 실행한다. Node.js는 26.15.1로 고정하고 권한은 `contents: read`만 준다. 릴리즈는 포함하지 않는다.
 
 ## 10. 구현 순서와 완료 기준
 
