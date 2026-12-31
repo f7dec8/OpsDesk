@@ -262,8 +262,8 @@ db.pragma('foreign_keys = ON')
 | 용도 | 사용 |
 |---|---|
 | 목록 | `UTable` |
-| 등록과 수정 | 기본은 `USlideover`. 항목이 많거나 하위 목록이 있으면 상세 페이지 |
-| 삭제 확인 | `UModal`. 대상 이름을 표시한다. |
+| 등록과 수정 | 기본은 `USlideover`. 항목이 많거나 하위 목록이 길면 상세 페이지 |
+| 삭제 확인 | `DeleteModal`(`app/components/DeleteModal.vue`). 대상 이름을 표시한다. |
 | 결과 알림 | `useToast()` |
 | 로딩과 빈 목록 | `UTable`의 `loading`, `UEmpty` |
 

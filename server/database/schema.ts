@@ -8,3 +8,19 @@ export const members = sqliteTable('members', {
   endDate: text('end_date').notNull(),
   note: text().notNull(),
 })
+
+export const vendors = sqliteTable('vendors', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  duties: text().notNull(),
+  phone: text().notNull(),
+  note: text().notNull(),
+})
+
+export const vendorContacts = sqliteTable('vendor_contacts', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  vendorId: integer('vendor_id').notNull().references(() => vendors.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  phone: text().notNull(),
+  note: text().notNull(),
+})

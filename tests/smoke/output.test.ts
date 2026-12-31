@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -169,24 +169,27 @@ test('배포본에 포함된 마이그레이션이 적용되고 다시 실행해
   db.close()
 })
 
+/** 화면과 같은 Origin으로 JSON을 주고받는다. */
+async function call(port: number, method: string, path: string, input?: unknown) {
+  const headers = { 'Origin': `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' }
+  const { status, body } = await send(port, path, { method, headers, body: input === undefined ? undefined : JSON.stringify(input) })
+  return { status, body: body && JSON.parse(body) }
+}
+
 test('인력을 등록, 조회, 수정, 삭제하고 다시 시작해도 남는다', async () => {
   const context = await createEnv()
   const { port } = context
   const headers = { 'Origin': `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' }
-  const call = async (method: string, path: string, input?: unknown) => {
-    const { status, body } = await send(port, path, { method, headers, body: input === undefined ? undefined : JSON.stringify(input) })
-    return { status, body: body && JSON.parse(body) }
-  }
   const input = { name: '가상 인력', phone: '000-0000-0000', endDate: '', note: '첫 줄\n"큰따옴표" \'작은따옴표\'; <b>' }
 
   let { stop } = await start(context)
   try {
-    assert.deepEqual(await call('GET', '/api/members'), { status: 200, body: [] })
-    assert.deepEqual(await call('POST', '/api/members', { ...input, id: 99 }), { status: 201, body: { id: 1, ...input } })
+    assert.deepEqual(await call(port, 'GET', '/api/members'), { status: 200, body: [] })
+    assert.deepEqual(await call(port, 'POST', '/api/members', { ...input, id: 99 }), { status: 201, body: { id: 1, ...input } })
     const second = { name: '가나다', phone: '', endDate: '2027-01-31', note: '' }
-    assert.equal((await call('POST', '/api/members', second)).status, 201)
+    assert.equal((await call(port, 'POST', '/api/members', second)).status, 201)
     const saved = [{ id: 2, ...second }, { id: 1, ...input }]
-    assert.deepEqual(await call('GET', '/api/members'), { status: 200, body: saved })
+    assert.deepEqual(await call(port, 'GET', '/api/members'), { status: 200, body: saved })
 
     // 잘못된 요청은 한국어 문구로 거절하고 데이터를 바꾸지 않는다.
     const raw = ['{bad', 'null', '[]', '"text"', '', JSON.stringify({ ...input, name: 1 }), JSON.stringify({ ...input, name: ' ' }), JSON.stringify({ ...input, endDate: '2027-02-30' })]
@@ -198,25 +201,120 @@ test('인력을 등록, 조회, 수정, 삭제하고 다시 시작해도 남는�
       }
     }
     for (const id of ['3', '0', '-1', '1.0', '1e0', 'abc', '99999999999999999999']) {
-      assert.equal((await call('PUT', `/api/members/${id}`, input)).status, 404, id)
-      assert.equal((await call('DELETE', `/api/members/${id}`)).status, 404, id)
+      assert.equal((await call(port, 'PUT', `/api/members/${id}`, input)).status, 404, id)
+      assert.equal((await call(port, 'DELETE', `/api/members/${id}`)).status, 404, id)
     }
     const foreign = { ...headers, Origin: 'https://example.com' }
     assert.equal((await send(port, '/api/members', { method: 'POST', headers: foreign, body: JSON.stringify(input) })).status, 403)
     assert.equal((await send(port, '/api/members/1', { method: 'DELETE', headers: foreign })).status, 403)
-    assert.deepEqual((await call('GET', '/api/members')).body, saved)
+    assert.deepEqual((await call(port, 'GET', '/api/members')).body, saved)
 
     const changed = { ...input, name: '수정한 이름', endDate: '2027-03-01' }
-    assert.deepEqual(await call('PUT', '/api/members/1', changed), { status: 200, body: { id: 1, ...changed } })
-    assert.deepEqual(await call('DELETE', '/api/members/2'), { status: 204, body: '' })
-    assert.equal((await call('DELETE', '/api/members/2')).status, 404)
+    assert.deepEqual(await call(port, 'PUT', '/api/members/1', changed), { status: 200, body: { id: 1, ...changed } })
+    assert.deepEqual(await call(port, 'DELETE', '/api/members/2'), { status: 204, body: '' })
+    assert.equal((await call(port, 'DELETE', '/api/members/2')).status, 404)
 
     await stop()
     ;({ stop } = await start(context))
-    assert.deepEqual((await call('GET', '/api/members')).body, [{ id: 1, ...changed }])
+    assert.deepEqual((await call(port, 'GET', '/api/members')).body, [{ id: 1, ...changed }])
   }
   finally {
     await stop()
+  }
+})
+
+test('업체와 담당자를 함께 등록, 수정, 삭제하고 다시 시작해도 남는다', async () => {
+  const context = await createEnv()
+  const { port } = context
+  const contact = (name: string) => ({ name, phone: '000-0000-0000', note: '첫 줄\n둘째 줄' })
+  const first = { name: '나 업체', duties: '그룹웨어', phone: '000-0000-0000', note: '', contacts: [contact('다'), contact('가')] }
+  const second = { name: '가 업체', duties: '이메일', phone: '', note: '', contacts: [] }
+
+  let { stop } = await start(context)
+  try {
+    assert.deepEqual(await call(port, 'GET', '/api/vendors'), { status: 200, body: [] })
+    assert.deepEqual(await call(port, 'POST', '/api/vendors', first), { status: 201, body: { id: 1, ...first } })
+    assert.deepEqual(await call(port, 'POST', '/api/vendors', second), { status: 201, body: { id: 2, ...second } })
+    const saved = [{ id: 2, ...second }, { id: 1, ...first }]
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, saved)
+
+    const { contacts: _, ...withoutContacts } = first
+    for (const input of [{ ...first, name: '' }, { ...first, contacts: [contact('라'), contact(' ')] }, withoutContacts, null]) {
+      for (const [method, path] of [['POST', '/api/vendors'], ['PUT', '/api/vendors/1']] as const) {
+        const { status, body } = await call(port, method, path, input)
+        assert.equal(status, 400, `${method} ${JSON.stringify(input)}`)
+        assert.match(body.message, /[가-힣]/)
+      }
+    }
+    for (const id of ['3', '0', 'abc']) {
+      assert.equal((await call(port, 'PUT', `/api/vendors/${id}`, first)).status, 404, id)
+      assert.equal((await call(port, 'DELETE', `/api/vendors/${id}`)).status, 404, id)
+    }
+    const foreign = { 'Origin': 'https://example.com', 'Content-Type': 'application/json' }
+    assert.equal((await send(port, '/api/vendors', { method: 'POST', headers: foreign, body: JSON.stringify(first) })).status, 403)
+    assert.equal((await send(port, '/api/vendors/1', { method: 'DELETE', headers: foreign })).status, 403)
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, saved)
+
+    // 담당자를 빼고, 고치고, 더한다. 다른 업체는 바뀌지 않는다.
+    const changed = { ...first, contacts: [{ ...contact('가'), phone: '111-1111-1111' }, contact('나')] }
+    assert.deepEqual(await call(port, 'PUT', '/api/vendors/1', changed), { status: 200, body: { id: 1, ...changed } })
+    const added = { ...second, contacts: [contact('마'), contact('라')] }
+    assert.equal((await call(port, 'PUT', '/api/vendors/2', added)).status, 200)
+    await stop()
+    ;({ stop } = await start(context))
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...added }, { id: 1, ...changed }])
+
+    // 담당자가 있는 업체를 삭제해도 다른 업체의 담당자는 남는다.
+    assert.deepEqual(await call(port, 'DELETE', '/api/vendors/1'), { status: 204, body: '' })
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...added }])
+    assert.equal((await call(port, 'PUT', '/api/vendors/2', second)).status, 200)
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...second }])
+  }
+  finally {
+    await stop()
+  }
+  // 삭제한 업체의 담당자와 비운 담당자가 DB에도 남지 않는다.
+  const db = new Database(join(context.dataDir, 'database', 'ops-desk.db'))
+  assert.equal(db.prepare('SELECT count(*) FROM vendor_contacts').pluck().get(), 0)
+  db.close()
+})
+
+test('인력 관리까지만 있던 DB는 사본을 하나 남기고 인력을 유지한다', async () => {
+  const old = join(root, 'output-members')
+  cpSync(join(root, 'output'), old, { recursive: true })
+  const journalFile = join(old, 'server', 'migrations', 'meta', '_journal.json')
+  const journal = JSON.parse(readFileSync(journalFile, 'utf8'))
+  writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, 1) }))
+
+  const context = await createEnv()
+  const { port } = context
+  const member = { name: '가상 인력', phone: '', endDate: '', note: '' }
+  const original = entry
+  entry = join(old, 'server', 'index.mjs')
+  try {
+    const { stop } = await start(context)
+    try {
+      assert.equal((await call(port, 'POST', '/api/members', member)).status, 201)
+      assert.equal((await call(port, 'GET', '/api/vendors')).status, 500)
+    }
+    finally {
+      await stop()
+    }
+  }
+  finally {
+    entry = original
+  }
+
+  for (let run = 0; run < 2; run++) {
+    const { stop } = await start(context)
+    try {
+      assert.deepEqual((await call(port, 'GET', '/api/members')).body, [{ id: 1, ...member }])
+      assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [])
+    }
+    finally {
+      await stop()
+    }
+    assert.equal(readdirSync(join(context.dataDir, 'backups')).length, 1)
   }
 })
 
