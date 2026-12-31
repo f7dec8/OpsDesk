@@ -23,6 +23,8 @@ sealed class TrayApp : ApplicationContext
     readonly ContextMenuStrip menu;
     readonly NotifyIcon icon;
     readonly ManualResetEvent stopped = new ManualResetEvent(false);
+    readonly ManualResetEvent stopListening = new ManualResetEvent(false);
+    Thread showListener;
     ServerProcess server;
     bool ready;
     volatile bool closing;
@@ -80,13 +82,10 @@ sealed class TrayApp : ApplicationContext
             server.WaitForExit();
             ui.Post(delegate { OnServerExited(); }, null);
         });
-        RunInBackground(delegate
+        showListener = RunInBackground(delegate
         {
-            while (true)
-            {
-                instance.ShowRequested.WaitOne();
-                ui.Post(delegate { OpenScreen(); }, null);
-            }
+            WaitHandle[] handles = { stopListening, instance.ShowRequested };
+            while (WaitHandle.WaitAny(handles) == 1) ui.Post(delegate { OpenScreen(); }, null);
         });
         if (options.NoBrowser)
         {
@@ -99,11 +98,12 @@ sealed class TrayApp : ApplicationContext
         }
     }
 
-    static void RunInBackground(ThreadStart action)
+    static Thread RunInBackground(ThreadStart action)
     {
         Thread thread = new Thread(action);
         thread.IsBackground = true;
         thread.Start();
+        return thread;
     }
 
     // DB 사본과 구조 변경이 오래 걸릴 수 있으므로 전체 시간에는 제한을 두지 않는다.
@@ -206,11 +206,14 @@ sealed class TrayApp : ApplicationContext
         closing = true;
         Error = error;
         instance.BeginClosing();
+        stopListening.Set();
         icon.Text = "Ops Desk - 종료 중";
         RunInBackground(delegate
         {
             if (server != null) server.Stop(timeout);
             stopped.Set();
+            // 다음에 실행한 런처의 화면 열기 요청을 가로채지 않도록 수신이 끝난 뒤에 이벤트를 닫게 한다.
+            if (showListener != null) showListener.Join();
             ui.Post(delegate { ExitThread(); }, null);
         });
     }

@@ -111,6 +111,7 @@ const launch = ({ dataDir, port }: Case, options?: Parameters<typeof run>[1]) =>
 async function health(port: number) {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) })
+    if (response.status !== 200) return undefined
     return await response.json() as { app: string, version: string, instance: string }
   }
   catch {
@@ -323,6 +324,9 @@ describe('런처', { concurrency: 4 }, () => {
   test('인수가 잘못되면 데이터를 만들지 않고 끝난다', async () => {
     const existed = existsSync(workDir)
     const { port, dataDir } = await newCase()
+    // 거부가 잘못 동작해 기본값으로 실행되어도 포트 확인에서 멈추게 한다. 이미 사용 중이면 그것으로 충분하다.
+    const guard = createServer()
+    await listen(guard, 47831).catch((error: NodeJS.ErrnoException) => assert.equal(error.code, 'EADDRINUSE'))
     const cases = [
       ['--no-browser'],
       ['--no-browser', '--port', String(port)],
@@ -335,7 +339,12 @@ describe('런처', { concurrency: 4 }, () => {
       ['--no-browser', '--data-dir', '\\data', '--port', String(port)],
       ['--no-browser', '--data-dir', dataDir, '--port', String(port), '--unknown'],
     ]
-    for (const args of cases) assert.equal((await run(args).exit()).code, EXIT.arguments, args.join(' '))
+    try {
+      for (const args of cases) assert.equal((await run(args).exit()).code, EXIT.arguments, args.join(' '))
+    }
+    finally {
+      if (guard.listening) guard.close()
+    }
     assert.equal(existsSync(dataDir), false)
     assert.equal(existsSync(workDir), existed)
   })

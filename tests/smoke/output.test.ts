@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
 import pkg from '../../package.json' with { type: 'json' }
-import { LAUNCHER_ENV, UNSUPPORTED_ENV } from '../../server/utils/runtime-env.ts'
+import { UNSUPPORTED_ENV, withoutInheritedEnv } from '../../server/utils/runtime-env.ts'
 
 const source = join(import.meta.dirname, '..', '..', '.output')
 let root: string
@@ -39,11 +39,9 @@ async function freePort() {
 }
 
 async function createEnv() {
-  const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const name of [...UNSUPPORTED_ENV, ...LAUNCHER_ENV]) Reflect.deleteProperty(env, name)
   const port = await freePort()
   const dataDir = join(root, `data-${++caseNumber}`)
-  return { port, dataDir, env: { ...env, OPSDESK_DATA_DIR: dataDir, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port) } as NodeJS.ProcessEnv }
+  return { port, dataDir, env: { ...withoutInheritedEnv(process.env), OPSDESK_DATA_DIR: dataDir, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port) } as NodeJS.ProcessEnv }
 }
 
 function send(port: number, path: string, options: { method?: string, headers?: Record<string, string> } = {}) {

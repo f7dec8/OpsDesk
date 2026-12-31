@@ -3,7 +3,7 @@ import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import pkg from '../package.json' with { type: 'json' }
 
 const root = join(import.meta.dirname, '..')
@@ -47,7 +47,7 @@ const NOT_SHIPPED: Record<string, string> = {
 
 export interface InstalledPackage { name: string, version: string, license: string, path: string }
 
-export function verifyHash(data: Uint8Array, expected: string, label: string) {
+function verifyHash(data: Uint8Array, expected: string, label: string) {
   const actual = createHash('sha256').update(data).digest('hex')
   if (actual !== expected) throw new Error(`${label}의 SHA-256이 다릅니다.\n  예상: ${expected}\n  실제: ${actual}`)
 }
@@ -88,17 +88,17 @@ function installedPackages(): InstalledPackage[] {
   })))
 }
 
-async function downloadNode() {
-  const file = join(root, '.cache', `${NODE_NAME}.zip`)
+/** 캐시에 있으면 다시 사용한다. 내려받은 파일과 캐시 모두 해시가 다르면 중단한다. */
+export async function downloadVerified(url: string, expected: string, file: string) {
   if (existsSync(file)) {
-    verifyHash(readFileSync(file), NODE_SHA256, file)
+    verifyHash(readFileSync(file), expected, file)
     return file
   }
-  const response = await fetch(NODE_URL)
-  if (!response.ok) throw new Error(`Node.js를 내려받지 못했습니다: ${response.status} ${NODE_URL}`)
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`내려받지 못했습니다: ${response.status} ${url}`)
   const data = new Uint8Array(await response.arrayBuffer())
-  verifyHash(data, NODE_SHA256, NODE_URL)
-  mkdirSync(join(root, '.cache'), { recursive: true })
+  verifyHash(data, expected, url)
+  mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, data)
   return file
 }
@@ -135,7 +135,8 @@ async function main() {
 
     // Git의 tar가 먼저 잡히지 않게 ZIP을 지원하는 Windows의 tar를 직접 지정한다.
     const tar = join(system, 'tar.exe')
-    execFileSync(tar, ['-xf', await downloadNode(), '-C', work, `${NODE_NAME}/node.exe`, `${NODE_NAME}/LICENSE`])
+    const node = await downloadVerified(NODE_URL, NODE_SHA256, join(root, '.cache', `${NODE_NAME}.zip`))
+    execFileSync(tar, ['-xf', node, '-C', work, `${NODE_NAME}/node.exe`, `${NODE_NAME}/LICENSE`])
     cpSync(join(work, NODE_NAME, 'node.exe'), join(app, 'runtime', 'node.exe'))
 
     const notices = [
