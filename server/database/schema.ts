@@ -22,5 +22,18 @@ export const vendorContacts = sqliteTable('vendor_contacts', {
   vendorId: integer('vendor_id').notNull().references(() => vendors.id, { onDelete: 'cascade' }),
   name: text().notNull(),
   phone: text().notNull(),
+  email: text().notNull().default(''),
+  note: text().notNull(),
+})
+
+export const systems = sqliteTable('systems', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  description: text().notNull(),
+  localUrl: text('local_url').notNull(),
+  devUrl: text('dev_url').notNull(),
+  prodUrl: text('prod_url').notNull(),
+  vendorId: integer('vendor_id').references(() => vendors.id, { onDelete: 'set null' }),
+  endDate: text('end_date').notNull(),
   note: text().notNull(),
 })

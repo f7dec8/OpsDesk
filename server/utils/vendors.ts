@@ -10,7 +10,7 @@ export function listVendors(db: BetterSQLite3Database): Vendor[] {
   )
   return db.select().from(vendors).orderBy(vendors.name, vendors.id).all().map(vendor => ({
     ...vendor,
-    contacts: (contacts.get(vendor.id) ?? []).map(({ name, phone, note }) => ({ name, phone, note })),
+    contacts: (contacts.get(vendor.id) ?? []).map(({ name, phone, email, note }) => ({ name, phone, email, note })),
   }))
 }
 

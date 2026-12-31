@@ -105,6 +105,9 @@ async function save({ data }: FormSubmitEvent<VendorInput>) {
           <UFormField label="연락처" :name="`contacts.${index}.phone`">
             <UInput v-model="contact.phone" class="w-full" />
           </UFormField>
+          <UFormField label="이메일" :name="`contacts.${index}.email`">
+            <UInput v-model="contact.email" class="w-full" />
+          </UFormField>
           <UFormField label="비고" :name="`contacts.${index}.note`">
             <UTextarea v-model="contact.note" :rows="2" class="w-full" />
           </UFormField>
@@ -116,7 +119,7 @@ async function save({ data }: FormSubmitEvent<VendorInput>) {
           variant="outline"
           block
           :disabled="saving"
-          @click="state.contacts.push({ name: '', phone: '', note: '' })"
+          @click="state.contacts.push({ name: '', phone: '', email: '', note: '' })"
         />
       </UForm>
     </template>

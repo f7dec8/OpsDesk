@@ -3,6 +3,8 @@ import type { TableColumn } from '@nuxt/ui'
 
 const toast = useToast()
 const { data, status, error, refresh } = useFetch<Vendor[]>('/api/vendors', { default: () => [] })
+// 삭제 안내에만 사용하므로 읽지 못해도 업체 목록은 그대로 표시한다.
+const { data: systems } = useFetch<System[]>('/api/systems')
 
 const multiline = { class: { td: 'whitespace-pre-wrap break-words min-w-48' } }
 const columns: TableColumn<Vendor>[] = [
@@ -20,6 +22,12 @@ const selected = ref<Vendor>()
 const removeDescription = computed(() => {
   const count = selected.value?.contacts.length
   return `'${selected.value?.name}'${count ? `과(와) 담당자 ${count}명` : ''}을(를) 삭제할까요? 되돌릴 수 없습니다.`
+})
+
+const removeHint = computed(() => {
+  if (!systems.value) return '이 업체를 지정한 시스템이 있으면 담당 업체가 비워집니다.'
+  const count = systems.value.filter(system => system.vendorId === selected.value?.id).length
+  return count ? `이 업체를 지정한 시스템 ${count}개의 담당 업체가 비워집니다. 시스템은 삭제되지 않습니다.` : undefined
 })
 
 function openForm(vendor?: Vendor) {
@@ -70,13 +78,7 @@ async function onDeleted() {
           <UButton :label="row.original.name" variant="link" class="p-0" @click="openForm(row.original)" />
         </template>
         <template #contacts-cell="{ row }">
-          <ul class="space-y-1">
-            <li v-for="(contact, index) in row.original.contacts" :key="index">
-              <span class="font-medium text-default">{{ contact.name }}</span>
-              <span v-if="contact.phone" class="ms-2">{{ contact.phone }}</span>
-              <p v-if="contact.note" class="text-xs text-dimmed">{{ contact.note }}</p>
-            </li>
-          </ul>
+          <ContactList :contacts="row.original.contacts" />
         </template>
         <template #empty>
           <UEmpty
@@ -94,6 +96,7 @@ async function onDeleted() {
         v-model:open="removeOpen"
         title="업체 삭제"
         :description="removeDescription"
+        :hint="removeHint"
         :url="`/api/vendors/${selected?.id}`"
         @deleted="onDeleted"
       />
