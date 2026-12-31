@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -26,6 +27,8 @@ sealed class TrayApp : ApplicationContext
     readonly ManualResetEvent stopListening = new ManualResetEvent(false);
     Thread showListener;
     ServerProcess server;
+    BrowserWindow window;
+    bool findingWindow;
     bool ready;
     volatile bool closing;
 
@@ -145,12 +148,23 @@ sealed class TrayApp : ApplicationContext
     // 준비되기 전의 요청은 무시한다. 준비되면 어차피 화면을 연다.
     void OpenScreen()
     {
-        if (closing || !ready || options.NoBrowser) return;
+        if (closing || !ready || options.NoBrowser || findingWindow) return;
+        if (window != null && window.TryActivate()) return;
+        window = null;
+
+        HashSet<IntPtr> existing = BrowserWindow.FindAll();
         string url = "http://127.0.0.1:" + options.Port + "/";
         foreach (string name in new[] { "msedge.exe", "chrome.exe" })
         {
             string browser = FindApp(name);
-            if (browser != null && TryLaunch(browser, "--app=" + url)) return;
+            if (browser == null || !TryLaunch(browser, "--app=" + url)) continue;
+            findingWindow = true;
+            RunInBackground(delegate
+            {
+                BrowserWindow found = BrowserWindow.WaitForNew(existing);
+                ui.Post(delegate { window = found; findingWindow = false; }, null);
+            });
+            return;
         }
         if (!TryLaunch(url, "")) ShowWarning("브라우저를 열 수 없습니다. 브라우저에서 다음 주소를 직접 여세요.\n\n" + url);
     }

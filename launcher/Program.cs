@@ -221,6 +221,7 @@ sealed class SingleInstance : IDisposable
             }
             if (!closing.WaitOne(0))
             {
+                BrowserWindow.AllowOthersToActivate();
                 show.Set();
                 return false;
             }

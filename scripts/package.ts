@@ -119,7 +119,7 @@ function buildLauncher(target: string, work: string) {
     '/nologo', '/target:winexe', '/platform:x64', '/codepage:65001', '/optimize+', '/warn:4', '/warnaserror+',
     `/win32icon:${icon}`, `/resource:${icon},OpsDesk.ico`, `/win32manifest:${join(launcher, 'app.manifest')}`,
     `/out:${target}`, info,
-    ...['Program.cs', 'TrayApp.cs', 'ServerProcess.cs'].map(name => join(launcher, name)),
+    ...['Program.cs', 'TrayApp.cs', 'BrowserWindow.cs', 'ServerProcess.cs'].map(name => join(launcher, name)),
   ], { stdio: 'inherit' })
 }
 
