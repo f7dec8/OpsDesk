@@ -84,7 +84,7 @@ sealed class TrayApp : ApplicationContext
             return;
         }
 
-        // Windows가 끝날 때 서버보다 먼저 신호를 받아야 서버를 정상 종료할 수 있다. 서버가 같은 값을 물려받지 않게 실행한 뒤에 바꾼다.
+        // Windows가 끝날 때 서버보다 먼저 신호를 받아야 서버를 정상 종료할 수 있다. 실패해도 저장한 내용은 유지되므로 계속 실행한다.
         SetProcessShutdownParameters(EarlyShutdownLevel, 0);
         RunInBackground(WaitUntilReady);
         RunInBackground(delegate
