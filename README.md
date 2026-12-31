@@ -2,7 +2,7 @@
 
 A lightweight, local-first IT operations management tool.
 
-IT 시스템 운영 및 유지보수 업무를 위한 개인용 로컬 업무 관리 프로그램입니다. 실제 업무에 필요한 기능을 하나씩 추가하고 있으며, 현재는 공통 기반만 있습니다. 지속적인 유지보수와 기술지원은 보장하지 않습니다.
+IT 시스템 운영 및 유지보수 업무를 위한 개인용 로컬 업무 관리 프로그램입니다. 실제 업무에 필요한 기능을 하나씩 추가하고 있으며, 현재는 인력 관리를 사용할 수 있습니다. 지속적인 유지보수와 기술지원은 보장하지 않습니다.
 
 ## 실행
 
@@ -70,7 +70,7 @@ http://127.0.0.1:47833 에서 열립니다. 개발 서버는 항상 저장소의
     ├── backups/ops-desk-YYYYMMDD-HHmmss.db
     └── logs/server.log, server.previous.log
 
-실제 업무 데이터 폴더는 `%LOCALAPPDATA%\OpsDesk`입니다. DB는 암호화되지 않으므로 비밀번호를 저장하지 마세요.
+실제 업무 데이터 폴더는 `%LOCALAPPDATA%\OpsDesk`입니다. 이름과 연락처를 포함한 모든 내용이 암호화되지 않은 DB와 그 사본에 저장됩니다. 비밀번호를 저장하지 말고, PC 디스크가 암호화(BitLocker 등)되어 있는지와 회사의 개인정보 정책을 확인한 뒤 사용하세요.
 
 DB 구조가 바뀌는 업데이트를 처음 실행할 때 변경 직전의 사본이 `backups/`에 만들어집니다. 정기 백업은 하지 않으며 사본을 자동으로 삭제하지도 않습니다.
 
@@ -90,6 +90,7 @@ DB 구조가 바뀌는 업데이트를 처음 실행할 때 변경 직전의 사
 - [기획 검토와 확정 사항](docs/00-project/review.md)
 - [공통 영역 설계](docs/01-common/design.md)
 - [런처와 배포 설계](docs/01-common/launcher.md)
+- [인력 관리 설계](docs/02-members/design.md)
 
 ## 라이선스
 

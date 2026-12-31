@@ -230,7 +230,8 @@ db.pragma('foreign_keys = ON')
 - 예상하지 못한 오류는 잡지 않는다. Nitro가 배포본에서 내부 내용을 숨기고 500으로 응답하며, 원인은 서버 로그에 남는다. 시제품에서 확인했다.
 - `server/api/[...].ts`는 없는 API에 404를 반환한다. 이 파일이 없으면 화면 HTML이 200으로 반환된다.
 - `error.vue`는 404와 그 외 오류를 한국어로 안내하고 대시보드로 돌아가는 버튼을 표시한다.
-- 화면에서 API 오류를 보여주는 공통 처리는 첫 업무 기능에서 만든다.
+- 요청 본문은 `readInput(event, schema)`(`server/utils/read-input.ts`)로 읽는다. `zod` 규칙에 맞지 않으면 400과 첫 번째 오류의 문구로 응답한다. 규칙은 `shared/utils`에 두고 화면의 `UForm`과 함께 사용한다.
+- 화면에서는 `errorMessage(error)`(`app/utils/error-message.ts`)로 문구를 정한다. 4xx는 서버의 문구를, 5xx와 연결 실패는 정해진 문구를 표시한다.
 
 ## 8. 화면
 
@@ -242,7 +243,7 @@ db.pragma('foreign_keys = ON')
   - 위쪽에 앱 이름, 가운데에 `UNavigationMenu`, 아래쪽에 버전을 표시한다.
   - `storage="local"`, `storage-key="ops-desk"`로 지정한다. 기본값인 쿠키는 같은 PC의 다른 로컬 서버와 공유된다.
 - `pages/index.vue`: `UDashboardPanel`과 `UDashboardNavbar`에 제목, 사이드바 접기, 색상 모드 선택(`UColorModeSelect`)을 두고 본문에는 `UEmpty`만 표시한다.
-- 메뉴에는 구현된 기능만 표시한다. Phase 1에서는 대시보드뿐이다.
+- 메뉴에는 구현된 기능만 표시한다.
 
 ### 테마
 

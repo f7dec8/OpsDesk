@@ -190,7 +190,7 @@ importers:
         version: 1.2.170
       '@nuxt/ui':
         specifier: 4.13.3
-        version: 4.13.3(bbe573118997b7ef2f99854e4488e85a)
+        version: 4.13.3(584a9b24c2daedce56512bffcacdede4)
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -203,6 +203,9 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/better-sqlite3':
         specifier: 9.6.0
@@ -4324,6 +4327,9 @@ packages:
     resolution: {integrity: sha512-dSvYKdvLsAHCDqPOhIwk/q5CvuWtTB3Dgpoe0uVEFjTzIOAmsQpprX25InCvrvJsirEbu1OHyy67n/kAj1Sw/w==}
     engines: {node: '>=18'}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@alloc/quick-lru@5.3.0': {}
@@ -5286,7 +5292,7 @@ snapshots:
       rc9: 3.1.0
       std-env: 4.3.0
 
-  '@nuxt/ui@4.13.3(bbe573118997b7ef2f99854e4488e85a)':
+  '@nuxt/ui@4.13.3(584a9b24c2daedce56512bffcacdede4)':
     dependencies:
       '@floating-ui/dom': 1.8.1
       '@iconify/vue': 5.0.6(vue@3.5.48(typescript@6.0.3))
@@ -5356,6 +5362,7 @@ snapshots:
       vue-component-type-helpers: 3.4.5
     optionalDependencies:
       vue-router: 5.7.7(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(rolldown@1.6.0)(rollup@4.71.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.18))(vue@3.5.48(typescript@6.0.3))
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -8791,3 +8798,5 @@ snapshots:
       compress-commons: 7.0.1
       normalize-path: 3.0.0
       readable-stream: 4.8.0
+
+  zod@4.6.7: {}

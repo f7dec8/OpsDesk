@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -44,14 +44,14 @@ async function createEnv() {
   return { port, dataDir, env: { ...withoutInheritedEnv(process.env), OPSDESK_DATA_DIR: dataDir, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port) } as NodeJS.ProcessEnv }
 }
 
-function send(port: number, path: string, options: { method?: string, headers?: Record<string, string> } = {}) {
+function send(port: number, path: string, { body: content, ...options }: { method?: string, headers?: Record<string, string>, body?: string } = {}) {
   return new Promise<{ status: number, body: string, frame: unknown }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, path, timeout: 5000, ...options }, (res) => {
       let body = ''
       res.setEncoding('utf8').on('data', chunk => body += chunk)
         .on('end', () => resolve({ status: res.statusCode!, body, frame: res.headers['x-frame-options'] }))
     })
-    req.on('timeout', () => req.destroy(new Error('응답 시간 초과'))).on('error', reject).end()
+    req.on('timeout', () => req.destroy(new Error('응답 시간 초과'))).on('error', reject).end(content)
   })
 }
 
@@ -167,6 +167,89 @@ test('배포본에 포함된 마이그레이션이 적용되고 다시 실행해
   assert.equal(db.prepare('SELECT count(*) FROM smoke').pluck().get(), 0)
   assert.equal(db.prepare('SELECT count(*) FROM __drizzle_migrations').pluck().get(), 1)
   db.close()
+})
+
+test('인력을 등록, 조회, 수정, 삭제하고 다시 시작해도 남는다', async () => {
+  const context = await createEnv()
+  const { port } = context
+  const headers = { 'Origin': `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' }
+  const call = async (method: string, path: string, input?: unknown) => {
+    const { status, body } = await send(port, path, { method, headers, body: input === undefined ? undefined : JSON.stringify(input) })
+    return { status, body: body && JSON.parse(body) }
+  }
+  const input = { name: '가상 인력', phone: '000-0000-0000', endDate: '', note: '첫 줄\n"큰따옴표" \'작은따옴표\'; <b>' }
+
+  let { stop } = await start(context)
+  try {
+    assert.deepEqual(await call('GET', '/api/members'), { status: 200, body: [] })
+    assert.deepEqual(await call('POST', '/api/members', { ...input, id: 99 }), { status: 201, body: { id: 1, ...input } })
+    const second = { name: '가나다', phone: '', endDate: '2027-01-31', note: '' }
+    assert.equal((await call('POST', '/api/members', second)).status, 201)
+    const saved = [{ id: 2, ...second }, { id: 1, ...input }]
+    assert.deepEqual(await call('GET', '/api/members'), { status: 200, body: saved })
+
+    // 잘못된 요청은 한국어 문구로 거절하고 데이터를 바꾸지 않는다.
+    const raw = ['{bad', 'null', '[]', '"text"', '', JSON.stringify({ ...input, name: 1 }), JSON.stringify({ ...input, name: ' ' }), JSON.stringify({ ...input, endDate: '2027-02-30' })]
+    for (const body of raw) {
+      for (const [method, path] of [['POST', '/api/members'], ['PUT', '/api/members/1']] as const) {
+        const response = await send(port, path, { method, headers, body })
+        assert.equal(response.status, 400, `${method} ${body}`)
+        assert.match(JSON.parse(response.body).message, /[가-힣]/, `${method} ${body}`)
+      }
+    }
+    for (const id of ['3', '0', '-1', '1.0', '1e0', 'abc', '99999999999999999999']) {
+      assert.equal((await call('PUT', `/api/members/${id}`, input)).status, 404, id)
+      assert.equal((await call('DELETE', `/api/members/${id}`)).status, 404, id)
+    }
+    const foreign = { ...headers, Origin: 'https://example.com' }
+    assert.equal((await send(port, '/api/members', { method: 'POST', headers: foreign, body: JSON.stringify(input) })).status, 403)
+    assert.equal((await send(port, '/api/members/1', { method: 'DELETE', headers: foreign })).status, 403)
+    assert.deepEqual((await call('GET', '/api/members')).body, saved)
+
+    const changed = { ...input, name: '수정한 이름', endDate: '2027-03-01' }
+    assert.deepEqual(await call('PUT', '/api/members/1', changed), { status: 200, body: { id: 1, ...changed } })
+    assert.deepEqual(await call('DELETE', '/api/members/2'), { status: 204, body: '' })
+    assert.equal((await call('DELETE', '/api/members/2')).status, 404)
+
+    await stop()
+    ;({ stop } = await start(context))
+    assert.deepEqual((await call('GET', '/api/members')).body, [{ id: 1, ...changed }])
+  }
+  finally {
+    await stop()
+  }
+})
+
+test('업무 테이블이 없던 DB는 사본을 하나 남기고 옮겨진다', async () => {
+  const old = join(root, 'output-old')
+  cpSync(join(root, 'output'), old, { recursive: true })
+  writeFileSync(join(old, 'server', 'migrations', 'meta', '_journal.json'), JSON.stringify({ entries: [] }))
+
+  const context = await createEnv()
+  const original = entry
+  entry = join(old, 'server', 'index.mjs')
+  try {
+    await (await start(context)).stop()
+  }
+  finally {
+    entry = original
+  }
+  const backups = join(context.dataDir, 'backups')
+  assert.equal(existsSync(backups), false)
+
+  for (let run = 0; run < 2; run++) {
+    const { stop } = await start(context)
+    try {
+      assert.equal((await send(context.port, '/api/members')).body, '[]')
+    }
+    finally {
+      await stop()
+    }
+    assert.equal(readdirSync(backups).length, 1)
+  }
+  const backup = new Database(join(backups, readdirSync(backups)[0]!), { readonly: true })
+  assert.equal(backup.prepare("SELECT count(*) FROM sqlite_master WHERE name = 'members'").pluck().get(), 0)
+  backup.close()
 })
 
 /** 10초 안에 스스로 끝나는지 확인한다. */
