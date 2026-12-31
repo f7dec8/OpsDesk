@@ -323,9 +323,12 @@ describe('런처', { concurrency: 4 }, () => {
 
   test('인수가 잘못되면 데이터를 만들지 않고 끝난다', async () => {
     const existed = existsSync(workDir)
-    const { port, dataDir } = await newCase()
-    // 거부가 잘못 동작해 기본값으로 실행되어도 포트 확인에서 멈추게 한다. 이미 사용 중이면 그것으로 충분하다.
+    const { dataDir } = await newCase()
+    // 거부가 잘못 동작해 업무 데이터 경로로 실행되어도 포트 확인에서 멈추도록, 전달할 포트와 기본 포트를 모두 차지한다.
+    const passed = createServer()
+    const port = await listen(passed)
     const guard = createServer()
+    // 기본 포트를 이미 다른 프로그램이 쓰고 있으면 그것으로 충분하다.
     await listen(guard, 47831).catch((error: NodeJS.ErrnoException) => assert.equal(error.code, 'EADDRINUSE'))
     const cases = [
       ['--no-browser'],
@@ -343,6 +346,7 @@ describe('런처', { concurrency: 4 }, () => {
       for (const args of cases) assert.equal((await run(args).exit()).code, EXIT.arguments, args.join(' '))
     }
     finally {
+      passed.close()
       if (guard.listening) guard.close()
     }
     assert.equal(existsSync(dataDir), false)
