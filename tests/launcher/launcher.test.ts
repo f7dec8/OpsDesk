@@ -54,7 +54,8 @@ const children = new Set<ChildProcess>()
 before(() => {
   assert.ok(existsSync(zip), '배포 ZIP이 없습니다. 먼저 pnpm package를 실행하세요.')
   root = mkdtempSync(join(tmpdir(), 'ops-desk 런처 시험-'))
-  execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-xf', zip, '-C', root])
+  // 한국어가 아닌 Windows의 tar는 인수로 받은 한글 경로를 읽지 못하므로 작업 폴더로 지정한다.
+  execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-xf', zip], { cwd: root })
   realApp = join(root, 'OpsDesk')
   fakeApp = join(root, 'Fake')
   mkdirSync(join(fakeApp, '.output', 'server'), { recursive: true })
