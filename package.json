@@ -1,0 +1,36 @@
+{
+  "name": "ops-desk",
+  "version": "0.1.0",
+  "description": "A lightweight, local-first IT operations management tool.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1 --port 47831 --strictPort",
+    "build": "nuxt build",
+    "start:local": "node scripts/start-local.ts",
+    "typecheck": "nuxt prepare && vue-tsc -b --noEmit",
+    "test": "node --test \"tests/unit/*.test.ts\"",
+    "test:smoke": "node --test \"tests/smoke/*.test.ts\"",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "1.2.170",
+    "@nuxt/ui": "4.13.3",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
+    "nuxt": "4.7.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.12",
+    "drizzle-kit": "0.31.11",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.4.5"
+  }
+}
