@@ -7,6 +7,7 @@ const items: NavigationMenuItem[] = [
   { label: '대시보드', icon: 'i-lucide-layout-dashboard', to: '/' },
   { label: '인력 관리', icon: 'i-lucide-users', to: '/members' },
   { label: '업체 관리', icon: 'i-lucide-building-2', to: '/vendors' },
+  { label: '시스템 관리', icon: 'i-lucide-app-window', to: '/systems' },
 ]
 </script>
 

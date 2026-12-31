@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRetired, localDate, memberSchema } from '../../shared/utils/member.ts'
+import { isEnded, localDate } from '../../shared/utils/date.ts'
+import { memberSchema } from '../../shared/utils/member.ts'
 
 const valid = { name: '가상 인력', phone: '000-0000-0000', endDate: '2027-02-28', note: '첫 줄\n둘째 줄' }
 
@@ -35,10 +36,10 @@ test('잘못된 값은 한국어 문구로 거절한다', () => {
 })
 
 test('철수일 다음 날부터 철수로 본다', () => {
-  assert.equal(isRetired('', '2027-03-01'), false)
-  assert.equal(isRetired('2027-03-02', '2027-03-01'), false)
-  assert.equal(isRetired('2027-03-01', '2027-03-01'), false)
-  assert.equal(isRetired('2027-02-28', '2027-03-01'), true)
+  assert.equal(isEnded('', '2027-03-01'), false)
+  assert.equal(isEnded('2027-03-02', '2027-03-01'), false)
+  assert.equal(isEnded('2027-03-01', '2027-03-01'), false)
+  assert.equal(isEnded('2027-02-28', '2027-03-01'), true)
 })
 
 test('오늘 날짜는 PC의 시간대를 따른다', (t) => {

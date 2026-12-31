@@ -8,7 +8,7 @@ const showRetired = ref(false)
 // 목록을 새로 읽을 때마다 오늘 날짜로 다시 계산한다.
 const members = computed(() => {
   const today = localDate()
-  return data.value.map(member => ({ ...member, retired: isRetired(member.endDate, today) }))
+  return data.value.map(member => ({ ...member, retired: isEnded(member.endDate, today) }))
 })
 const rows = computed(() => members.value.filter(member => showRetired.value || !member.retired))
 

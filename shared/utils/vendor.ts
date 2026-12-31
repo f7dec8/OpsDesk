@@ -4,6 +4,7 @@ import { INVALID_INPUT, textField } from './validation.ts'
 const contactSchema = z.object({
   name: textField('담당자 이름', 50).min(1, '담당자 이름을 입력하세요.'),
   phone: textField('담당자 연락처', 100),
+  email: textField('담당자 이메일', 200),
   note: textField('담당자 비고', 500),
 }, INVALID_INPUT)
 

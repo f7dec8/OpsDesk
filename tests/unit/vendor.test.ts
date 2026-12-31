@@ -8,7 +8,7 @@ import { openDatabase } from '../../server/database/migrate.ts'
 import { listVendors, saveVendor } from '../../server/utils/vendors.ts'
 import { vendorSchema } from '../../shared/utils/vendor.ts'
 
-const contact = { name: '가상 담당자', phone: '000-0000-0000', note: '' }
+const contact = { name: '가상 담당자', phone: '000-0000-0000', email: 'contact@example.com', note: '' }
 const valid = { name: '가상 업체', duties: '그룹웨어', phone: '', note: '첫 줄\n둘째 줄', contacts: [contact] }
 
 test('올바른 업체는 공백과 정의하지 않은 항목을 빼고 통과한다', () => {
@@ -33,6 +33,8 @@ test('잘못된 업체와 담당자는 위치와 한국어 문구로 거절한�
     [withContact({ name: ' ' }), 'contacts.1.name', '담당자 이름을 입력하세요.'],
     [withContact({ name: '가'.repeat(51) }), 'contacts.1.name', '담당자 이름: 50자까지 입력할 수 있습니다.'],
     [withContact({ phone: '0'.repeat(101) }), 'contacts.1.phone', '담당자 연락처: 100자까지 입력할 수 있습니다.'],
+    [withContact({ email: 'a'.repeat(201) }), 'contacts.1.email', '담당자 이메일: 200자까지 입력할 수 있습니다.'],
+    [withContact({ email: undefined }), 'contacts.1.email', invalid],
     [withContact({ note: '가'.repeat(501) }), 'contacts.1.note', '담당자 비고: 500자까지 입력할 수 있습니다.'],
     [withContact({ phone: 1 }), 'contacts.1.phone', invalid],
     [{ ...valid, contacts: [null] }, 'contacts.0', invalid],

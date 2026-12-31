@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
 import pkg from '../../package.json' with { type: 'json' }
+import { openDatabase } from '../../server/database/migrate.ts'
 import { UNSUPPORTED_ENV, withoutInheritedEnv } from '../../server/utils/runtime-env.ts'
 
 const source = join(import.meta.dirname, '..', '..', '.output')
@@ -226,7 +227,7 @@ test('인력을 등록, 조회, 수정, 삭제하고 다시 시작해도 남는�
 test('업체와 담당자를 함께 등록, 수정, 삭제하고 다시 시작해도 남는다', async () => {
   const context = await createEnv()
   const { port } = context
-  const contact = (name: string) => ({ name, phone: '000-0000-0000', note: '첫 줄\n둘째 줄' })
+  const contact = (name: string) => ({ name, phone: '000-0000-0000', email: 'contact@example.com', note: '첫 줄\n둘째 줄' })
   const first = { name: '나 업체', duties: '그룹웨어', phone: '000-0000-0000', note: '', contacts: [contact('다'), contact('가')] }
   const second = { name: '가 업체', duties: '이메일', phone: '', note: '', contacts: [] }
 
@@ -264,6 +265,11 @@ test('업체와 담당자를 함께 등록, 수정, 삭제하고 다시 시작�
     ;({ stop } = await start(context))
     assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...added }, { id: 1, ...changed }])
 
+    // 업체의 다른 항목만 수정해도 담당자의 이메일이 남는다.
+    const renamed = { ...changed, name: '다 업체' }
+    assert.deepEqual(await call(port, 'PUT', '/api/vendors/1', renamed), { status: 200, body: { id: 1, ...renamed } })
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...added }, { id: 1, ...renamed }])
+
     // 담당자가 있는 업체를 삭제해도 다른 업체의 담당자는 남는다.
     assert.deepEqual(await call(port, 'DELETE', '/api/vendors/1'), { status: 204, body: '' })
     assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...added }])
@@ -277,6 +283,105 @@ test('업체와 담당자를 함께 등록, 수정, 삭제하고 다시 시작�
   const db = new Database(join(context.dataDir, 'database', 'ops-desk.db'))
   assert.equal(db.prepare('SELECT count(*) FROM vendor_contacts').pluck().get(), 0)
   db.close()
+})
+
+test('시스템을 등록, 수정, 삭제하고 업체를 삭제해도 시스템은 남는다', async () => {
+  const context = await createEnv()
+  const { port } = context
+  const vendor = (name: string) => ({ name, duties: '', phone: '', note: '', contacts: [] })
+  const first = {
+    name: '나 시스템', description: '사내 그룹웨어', localUrl: 'http://localhost:8080', devUrl: 'https://dev.example.com',
+    prodUrl: 'https://www.example.com', vendorId: 1, endDate: '', note: '첫 줄\n둘째 줄',
+  }
+  const second = { name: '가 시스템', description: '', localUrl: '', devUrl: '', prodUrl: '', vendorId: null, endDate: '2027-01-31', note: '' }
+
+  let { stop } = await start(context)
+  try {
+    for (const name of ['가 업체', '나 업체']) assert.equal((await call(port, 'POST', '/api/vendors', vendor(name))).status, 201)
+    assert.deepEqual(await call(port, 'GET', '/api/systems'), { status: 200, body: [] })
+    assert.deepEqual(await call(port, 'POST', '/api/systems', first), { status: 201, body: { id: 1, ...first } })
+    assert.deepEqual(await call(port, 'POST', '/api/systems', second), { status: 201, body: { id: 2, ...second } })
+    const saved = [{ id: 2, ...second }, { id: 1, ...first }]
+    assert.deepEqual((await call(port, 'GET', '/api/systems')).body, saved)
+
+    const { vendorId: _, ...withoutVendor } = first
+    for (const input of [{ ...first, name: '' }, { ...first, prodUrl: 'javascript:alert(1)' }, { ...first, vendorId: 3 }, withoutVendor, null]) {
+      for (const [method, path] of [['POST', '/api/systems'], ['PUT', '/api/systems/1']] as const) {
+        const { status, body } = await call(port, method, path, input)
+        assert.equal(status, 400, `${method} ${JSON.stringify(input)}`)
+        assert.match(body.message, /[가-힣]/)
+      }
+    }
+    for (const id of ['3', '0', 'abc']) {
+      assert.equal((await call(port, 'PUT', `/api/systems/${id}`, first)).status, 404, id)
+      assert.equal((await call(port, 'DELETE', `/api/systems/${id}`)).status, 404, id)
+    }
+    const foreign = { 'Origin': 'https://example.com', 'Content-Type': 'application/json' }
+    assert.equal((await send(port, '/api/systems', { method: 'POST', headers: foreign, body: JSON.stringify(first) })).status, 403)
+    assert.equal((await send(port, '/api/systems/1', { method: 'PUT', headers: foreign, body: JSON.stringify(second) })).status, 403)
+    assert.equal((await send(port, '/api/systems/1', { method: 'DELETE', headers: foreign })).status, 403)
+    assert.deepEqual((await call(port, 'GET', '/api/systems')).body, saved)
+
+    // 담당 업체를 비우고, 바꾸고, 새로 지정한다.
+    for (const vendorId of [null, 2, 1]) {
+      assert.deepEqual(await call(port, 'PUT', '/api/systems/1', { ...first, vendorId }), { status: 200, body: { id: 1, ...first, vendorId } })
+    }
+    assert.equal((await call(port, 'PUT', '/api/systems/2', { ...second, vendorId: 2 })).status, 200)
+    // 업체가 없는 시스템도 다시 시작한 뒤 그대로 남는지 확인한다.
+    const third = { ...second, name: '다 시스템' }
+    assert.equal((await call(port, 'POST', '/api/systems', third)).status, 201)
+    const linked = [{ id: 2, ...second, vendorId: 2 }, { id: 1, ...first }, { id: 3, ...third }]
+
+    // 업체를 수정해도 지정이 유지되고, 삭제하면 그 업체를 지정한 시스템만 비워진다.
+    assert.equal((await call(port, 'PUT', '/api/vendors/1', vendor('바뀐 업체'))).status, 200)
+    await stop()
+    ;({ stop } = await start(context))
+    assert.deepEqual((await call(port, 'GET', '/api/systems')).body, linked)
+    assert.equal((await call(port, 'DELETE', '/api/vendors/1')).status, 204)
+    assert.deepEqual((await call(port, 'GET', '/api/systems')).body, [linked[0], { id: 1, ...first, vendorId: null }, linked[2]])
+
+    // 시스템을 삭제해도 업체는 남는다.
+    assert.deepEqual(await call(port, 'DELETE', '/api/systems/2'), { status: 204, body: '' })
+    assert.deepEqual((await call(port, 'GET', '/api/systems')).body, [{ id: 1, ...first, vendorId: null }, linked[2]])
+    assert.deepEqual((await call(port, 'GET', '/api/vendors')).body, [{ id: 2, ...vendor('나 업체') }])
+  }
+  finally {
+    await stop()
+  }
+})
+
+test('업체 관리까지만 있던 DB는 사본을 하나 남기고 데이터를 유지한다', async () => {
+  // 이전 버전이 만든 DB를 배포된 SQL로 재현한다.
+  const context = await createEnv()
+  const migrations = join(root, 'output', 'server', 'migrations')
+  const old = join(root, 'migrations-vendors')
+  cpSync(migrations, old, { recursive: true })
+  const journalFile = join(old, 'meta', '_journal.json')
+  const journal = JSON.parse(readFileSync(journalFile, 'utf8'))
+  writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, 2) }))
+  const db = openDatabase(context.dataDir, old)
+  db.exec(`
+    INSERT INTO members (name, phone, end_date, note) VALUES ('가상 인력', '', '', '');
+    INSERT INTO vendors (name, duties, phone, note) VALUES ('가상 업체', '', '', '');
+    INSERT INTO vendor_contacts (vendor_id, name, phone, note) VALUES (1, '가상 담당자', '000-0000-0000', '메모');
+  `)
+  db.close()
+
+  for (let run = 0; run < 2; run++) {
+    const { stop } = await start(context)
+    try {
+      assert.deepEqual((await call(context.port, 'GET', '/api/members')).body, [{ id: 1, name: '가상 인력', phone: '', endDate: '', note: '' }])
+      assert.deepEqual((await call(context.port, 'GET', '/api/vendors')).body, [{
+        id: 1, name: '가상 업체', duties: '', phone: '', note: '',
+        contacts: [{ name: '가상 담당자', phone: '000-0000-0000', email: '', note: '메모' }],
+      }])
+      assert.deepEqual((await call(context.port, 'GET', '/api/systems')).body, [])
+    }
+    finally {
+      await stop()
+    }
+    assert.equal(readdirSync(join(context.dataDir, 'backups')).length, 1)
+  }
 })
 
 test('인력 관리까지만 있던 DB는 사본을 하나 남기고 인력을 유지한다', async () => {
