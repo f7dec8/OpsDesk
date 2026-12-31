@@ -10,7 +10,7 @@
     "node": ">=26.15.1 <27"
   },
   "scripts": {
-    "dev": "nuxt dev --host 127.0.0.1 --port 47831 --strictPort",
+    "dev": "nuxt dev --host 127.0.0.1 --port 47833 --strictPort",
     "build": "nuxt build",
     "start:local": "node scripts/start-local.ts",
     "typecheck": "nuxt prepare && vue-tsc -b --noEmit",

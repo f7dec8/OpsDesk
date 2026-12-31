@@ -1,6 +1,6 @@
 // 빌드한 .output을 임시 폴더로 복사해 실제로 실행한다. 먼저 pnpm build가 필요하다.
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -8,9 +8,10 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
 import pkg from '../../package.json' with { type: 'json' }
-import { UNSUPPORTED_ENV } from '../../server/utils/runtime-env.ts'
+import { LAUNCHER_ENV, UNSUPPORTED_ENV } from '../../server/utils/runtime-env.ts'
 
 const source = join(import.meta.dirname, '..', '..', '.output')
 let root: string
@@ -39,7 +40,7 @@ async function freePort() {
 
 async function createEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const name of UNSUPPORTED_ENV) Reflect.deleteProperty(env, name)
+  for (const name of [...UNSUPPORTED_ENV, ...LAUNCHER_ENV]) Reflect.deleteProperty(env, name)
   const port = await freePort()
   const dataDir = join(root, `data-${++caseNumber}`)
   return { port, dataDir, env: { ...env, OPSDESK_DATA_DIR: dataDir, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port) } as NodeJS.ProcessEnv }
@@ -56,11 +57,11 @@ function send(port: number, path: string, options: { method?: string, headers?: 
   })
 }
 
-async function start({ env, port }: Awaited<ReturnType<typeof createEnv>>) {
+async function start({ env, port }: Awaited<ReturnType<typeof createEnv>>, stdin: 'ignore' | 'pipe' = 'ignore', nodeArgs: string[] = []) {
   // 작업 폴더에 의존하지 않는지 확인하기 위해 배포본 밖에서 실행한다.
-  const server = spawn(process.execPath, [entry], { env, cwd: tmpdir(), stdio: ['ignore', 'ignore', 'pipe'] })
+  const server = spawn(process.execPath, [...nodeArgs, entry], { env, cwd: tmpdir(), stdio: [stdin, 'ignore', 'pipe'] })
   let errors = ''
-  server.stderr.setEncoding('utf8').on('data', chunk => errors += chunk)
+  server.stderr!.setEncoding('utf8').on('data', chunk => errors += chunk)
   const stop = async () => {
     if (server.exitCode !== null || server.signalCode !== null) return
     server.kill()
@@ -72,8 +73,9 @@ async function start({ env, port }: Awaited<ReturnType<typeof createEnv>>) {
     try {
       const { status, body } = await send(port, '/api/health')
       if (status === 200) {
-        assert.deepEqual(JSON.parse(body), { app: 'ops-desk', version: pkg.version })
-        return stop
+        const instance = env.OPSDESK_INSTANCE_ID
+        assert.deepEqual(JSON.parse(body), { app: 'ops-desk', version: pkg.version, ...(instance && { instance }) })
+        return { server, stop }
       }
       errors += `상태 확인 API가 ${status}로 응답했습니다.\n`
       break
@@ -92,7 +94,7 @@ async function start({ env, port }: Awaited<ReturnType<typeof createEnv>>) {
 
 test('배포본이 응답하고 요청 검사가 적용된다', async () => {
   const context = await createEnv()
-  const stop = await start(context)
+  const { stop } = await start(context)
   const { port } = context
   try {
     const health = await send(port, '/api/health')
@@ -155,7 +157,7 @@ test('배포본에 포함된 마이그레이션이 적용되고 다시 실행해
   entry = join(smoke, 'server', 'index.mjs')
   try {
     for (let run = 0; run < 2; run++) {
-      const stop = await start(context)
+      const { stop } = await start(context)
       await stop()
     }
   }
@@ -167,4 +169,88 @@ test('배포본에 포함된 마이그레이션이 적용되고 다시 실행해
   assert.equal(db.prepare('SELECT count(*) FROM smoke').pluck().get(), 0)
   assert.equal(db.prepare('SELECT count(*) FROM __drizzle_migrations').pluck().get(), 1)
   db.close()
+})
+
+/** 10초 안에 스스로 끝나는지 확인한다. */
+async function waitForExit(server: ChildProcess) {
+  if (server.exitCode === null) await once(server, 'exit', { signal: AbortSignal.timeout(10_000) })
+  return server.exitCode
+}
+
+test('런처가 stdin을 닫으면 DB를 닫고 정상으로 끝난다', async () => {
+  const context = await createEnv()
+  Object.assign(context.env, { OPSDESK_EXIT_ON_STDIN_END: '1', OPSDESK_INSTANCE_ID: 'smoke' })
+  const { server, stop } = await start(context, 'pipe')
+  const database = join(context.dataDir, 'database', 'ops-desk.db')
+  try {
+    assert.ok(existsSync(`${database}-wal`))
+    server.stdin!.end()
+    assert.equal(await waitForExit(server), 0)
+    assert.ok(existsSync(database))
+    assert.equal(existsSync(`${database}-wal`), false)
+  }
+  finally {
+    await stop()
+  }
+})
+
+test('시작하기 전에 stdin이 닫혀 있어도 정상으로 끝난다', async () => {
+  const { env, dataDir } = await createEnv()
+  env.OPSDESK_EXIT_ON_STDIN_END = '1'
+  const server = spawn(process.execPath, [entry], { env, stdio: ['pipe', 'ignore', 'inherit'] })
+  server.stdin.end()
+  try {
+    assert.equal(await waitForExit(server), 0)
+    assert.ok(existsSync(join(dataDir, 'database', 'ops-desk.db')))
+    assert.equal(existsSync(join(dataDir, 'database', 'ops-desk.db-wal')), false)
+  }
+  finally {
+    server.kill()
+  }
+})
+
+test('처리 중인 요청은 응답을 마친 뒤 끝난다', async () => {
+  // 배포본에는 오래 걸리는 API가 없으므로 ?slow가 붙은 요청의 응답만 늦춘다.
+  const slow = join(root, 'slow.mjs')
+  writeFileSync(slow, `
+    import { Server } from 'node:http'
+    const emit = Server.prototype.emit
+    Server.prototype.emit = function (name, req, res) {
+      if (name === 'request' && req.url.endsWith('?slow')) {
+        const end = res.end
+        res.end = (...args) => { setTimeout(() => end.apply(res, args), 1000); return res }
+        process.stderr.write('SLOW')
+      }
+      return emit.apply(this, arguments)
+    }
+  `)
+  const context = await createEnv()
+  context.env.OPSDESK_EXIT_ON_STDIN_END = '1'
+  const { server, stop } = await start(context, 'pipe', ['--import', pathToFileURL(slow).href])
+  try {
+    let finished = false
+    const response = send(context.port, '/api/health?slow').finally(() => finished = true)
+    while (!String((await once(server.stderr!, 'data'))[0]).includes('SLOW'));
+    server.stdin!.end()
+    assert.equal(finished, false)
+    assert.equal((await response).status, 200)
+    assert.equal(await waitForExit(server), 0)
+  }
+  finally {
+    await stop()
+  }
+})
+
+test('런처의 변수가 없으면 stdin이 닫혀도 계속 실행된다', async () => {
+  const context = await createEnv()
+  const { server, stop } = await start(context, 'pipe')
+  try {
+    server.stdin!.end()
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    assert.equal(server.exitCode, null)
+    assert.equal((await send(context.port, '/api/health')).status, 200)
+  }
+  finally {
+    await stop()
+  }
 })

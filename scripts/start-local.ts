@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { UNSUPPORTED_ENV } from '../server/utils/runtime-env.ts'
+import { LAUNCHER_ENV, UNSUPPORTED_ENV } from '../server/utils/runtime-env.ts'
 
 const root = join(import.meta.dirname, '..')
 const entry = join(root, '.output', 'server', 'index.mjs')
@@ -17,7 +17,7 @@ const env: NodeJS.ProcessEnv = {
   NITRO_HOST: '127.0.0.1',
   NITRO_PORT: '47832',
 }
-for (const name of UNSUPPORTED_ENV) Reflect.deleteProperty(env, name)
+for (const name of [...UNSUPPORTED_ENV, ...LAUNCHER_ENV]) Reflect.deleteProperty(env, name)
 
 const server = spawn(process.execPath, [entry], { env, stdio: 'inherit' })
 server.on('exit', code => process.exit(code ?? 1))
