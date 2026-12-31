@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readRuntimeEnv, UNSUPPORTED_ENV } from '../../server/utils/runtime-env.ts'
+import { readRuntimeEnv, UNSUPPORTED_ENV, withoutInheritedEnv } from '../../server/utils/runtime-env.ts'
 
 const valid = { OPSDESK_DATA_DIR: 'C:\\temp\\ops-desk', NITRO_HOST: '127.0.0.1', NITRO_PORT: '47831' }
 
@@ -37,3 +37,8 @@ for (const name of UNSUPPORTED_ENV) {
     assert.throws(() => readRuntimeEnv({ ...valid, [name]: 'x' }), new RegExp(name))
   })
 }
+
+test('물려받으면 안 되는 변수를 대소문자와 관계없이 뺀다', () => {
+  const env = { Path: 'C:\\temp', OPSDESK_INSTANCE_ID: 'a', opsdesk_exit_on_stdin_end: '1', Nitro_Ssl_Key: 'x' }
+  assert.deepEqual(withoutInheritedEnv(env), { Path: 'C:\\temp' })
+})

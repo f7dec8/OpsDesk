@@ -16,7 +16,7 @@
 
 **제외**
 - 업무 테이블, 업무 메뉴, 등록·수정·삭제 화면
-- 런처와 릴리즈 자동화 (공통 영역 구현 후 `launcher.md`로 별도 설계)
+- 런처와 릴리즈 자동화 ([launcher.md](launcher.md)에서 별도 설계)
 - 첨부파일, SSH, 엑셀, 로그 파일, 설정 화면
 - ESLint, 입력 검증 라이브러리(zod), 차트. 필요한 기능이 생길 때 검토한다.
 
@@ -69,6 +69,7 @@ allowBuilds:
     │   │   └── migrations/       drizzle-kit이 생성
     │   ├── middleware/guard.ts
     │   ├── plugins/database.ts
+    │   ├── plugins/shutdown.ts   런처가 실행했을 때의 종료 처리
     │   └── utils/
     │       ├── db.ts             DB 연결 보관과 useDb()
     │       ├── request-guard.ts  요청 허용 판단 (순수 함수)
@@ -106,12 +107,12 @@ allowBuilds:
 ### 개발 서버
 
 - `import.meta.dev`일 때는 환경 변수를 무시하고 항상 저장소의 `.data/`를 사용한다. 개발 중에는 업무 DB를 열 방법이 없다.
-- 주소와 포트는 `pnpm dev` 명령에 직접 적는다: `nuxt dev --host 127.0.0.1 --port 47831 --strictPort`. Nuxt는 `nuxt.config.ts`의 `devServer`보다 `HOST`, `PORT` 같은 환경 변수를 우선하므로 설정 파일만으로는 고정되지 않는다. 시제품에서 `HOST=0.0.0.0`을 준 상태로 비교했고, 옵션을 직접 적었을 때만 `127.0.0.1:47831`로 열렸다.
+- 주소와 포트는 `pnpm dev` 명령에 직접 적는다: `nuxt dev --host 127.0.0.1 --port 47833 --strictPort`. 실제 프로그램(`47831`)과 같은 PC에서 함께 쓸 수 있게 포트를 다르게 둔다. Nuxt는 `nuxt.config.ts`의 `devServer`보다 `HOST`, `PORT` 같은 환경 변수를 우선하므로 설정 파일만으로는 고정되지 않는다. 시제품에서 `HOST=0.0.0.0`을 준 상태로 비교했고, 옵션을 직접 적었을 때만 `127.0.0.1`의 지정한 포트로 열렸다.
 - `--strictPort`는 포트가 사용 중일 때 다른 포트로 바꾸지 않게 한다. 같은 프로젝트의 개발 서버가 이미 실행 중이면 Nuxt가 기존 서버를 끝내고 새로 시작한다.
 
 ### 배포본 로컬 확인
 
-`scripts/start-local.ts`는 `.data-preview/`와 포트 `47832`를 지정해 `.output/server/index.mjs`를 자식 프로세스로 실행한다. 부모 환경에 있는 지원하지 않는 변수 세 개는 전달하지 않는다. 빌드 결과를 눈으로 확인할 때 사용한다.
+`scripts/start-local.ts`는 `.data-preview/`와 포트 `47832`를 지정해 `.output/server/index.mjs`를 자식 프로세스로 실행한다. 부모 환경에 있는 지원하지 않는 변수 세 개와 런처 전용 변수(`OPSDESK_EXIT_ON_STDIN_END`, `OPSDESK_INSTANCE_ID`)는 전달하지 않는다. 빌드 결과를 눈으로 확인할 때 사용한다.
 
 `.data/`와 `.data-preview/`는 `.gitignore`에 넣는다.
 
@@ -206,7 +207,7 @@ db.pragma('foreign_keys = ON')
 | `GET`, `HEAD`가 아니고 `Origin`이 `http://<Host 값>`과 다르거나 없음 | 403 |
 | 그 외 | 통과 |
 
-- 실행 포트는 배포본에서는 `NITRO_PORT`, 개발 서버에서는 `47831`이다.
+- 실행 포트는 배포본에서는 `NITRO_PORT`, 개발 서버에서는 `47833`이다.
 - 원본 `Host` 헤더만 사용한다. `X-Forwarded-Host` 같은 전달 헤더는 믿지 않는다.
 - `Origin`은 포트까지 같아야 하므로 다른 로컬 서버(`localhost:3000` 등)에서 보낸 변경 요청도 거부된다.
 - 모든 응답에 `X-Frame-Options: DENY`를 넣어 다른 사이트가 화면을 끼워 넣지 못하게 한다.
@@ -218,6 +219,8 @@ db.pragma('foreign_keys = ON')
 ### 상태 확인
 
 `GET /api/health` → `{ "app": "ops-desk", "version": "0.1.0" }`
+
+런처가 `OPSDESK_INSTANCE_ID`를 지정해 실행하면 같은 값을 `instance`로 함께 돌려준다. 없으면 항목을 넣지 않는다.
 
 `useDb()`로 `SELECT 1`을 실행한 뒤 응답한다. 런처가 서버 준비 여부와 Ops Desk인지를 확인하는 데 사용한다. 버전은 `package.json`에서 읽어 `runtimeConfig.public.version`으로 전달하며 화면에도 같은 값을 표시한다.
 
@@ -234,7 +237,7 @@ db.pragma('foreign_keys = ON')
 ### 구성
 
 - `ssr: false`로 한다. 로컬 단일 사용자 앱이라 서버 렌더링의 이점이 없다.
-- `app.vue`: `UApp`에 한국어 locale(`@nuxt/ui/locale`의 `ko`)을 적용하고 문서 언어를 `ko`로 지정한다.
+- `app.vue`: `UApp`에 한국어 locale(`@nuxt/ui/locale`의 `ko`)을 적용하고 문서 언어를 `ko`로 지정한다. 창 제목은 `Ops Desk`이며, 기본 포트(`47831`)가 아니면 `Ops Desk (<포트>)`로 표시한다. 런처가 창을 구분하는 데 사용한다.
 - `layouts/default.vue`: `UDashboardGroup` 안에 접을 수 있는 `UDashboardSidebar`와 페이지 영역을 둔다.
   - 위쪽에 앱 이름, 가운데에 `UNavigationMenu`, 아래쪽에 버전을 표시한다.
   - `storage="local"`, `storage-key="ops-desk"`로 지정한다. 기본값인 쿠키는 같은 PC의 다른 로컬 서버와 공유된다.
@@ -269,7 +272,7 @@ db.pragma('foreign_keys = ON')
 
 | 명령 | 내용 |
 |---|---|
-| `pnpm dev` | `nuxt dev --host 127.0.0.1 --port 47831 --strictPort` |
+| `pnpm dev` | `nuxt dev --host 127.0.0.1 --port 47833 --strictPort` |
 | `pnpm build` | 배포본 빌드 |
 | `pnpm start:local` | 배포본을 시험용 경로로 실행 |
 | `pnpm typecheck` | `vue-tsc -b --noEmit` (실행 전에 `nuxt prepare`) |
@@ -296,10 +299,11 @@ db.pragma('foreign_keys = ON')
 - 다른 `Host`는 403, 다른 `Origin`의 `POST`는 403, 없는 API는 404다.
 - 4장 표의 필수 변수가 없거나 지원하지 않는 변수가 있으면 종료 코드 1로 끝나고, 포트가 열리지 않으며 DB 파일도 생기지 않는다.
 - 복사한 `.output/server/migrations`에 시험용 SQL을 추가해 실행하면 적용되고, 다시 실행해도 정상으로 시작한다.
+- 런처 전용 변수에 따른 종료와 `instance` 응답은 [launcher.md](launcher.md) 8장을 따른다.
 
-**개발 서버 확인**: `HOST`, `NUXT_HOST`, `NITRO_HOST`를 `0.0.0.0`으로, `PORT`, `NUXT_PORT`, `NITRO_PORT`를 다른 값으로 두고 `pnpm dev`를 실행해도 `127.0.0.1:47831`에서만 열리는지 5단계에서 한 번 직접 확인한다. CI에는 넣지 않는다.
+**개발 서버 확인**: `HOST`, `NUXT_HOST`, `NITRO_HOST`를 `0.0.0.0`으로, `PORT`, `NUXT_PORT`, `NITRO_PORT`를 다른 값으로 두고 `pnpm dev`를 실행해도 `127.0.0.1:47833`에서만 열리는지 5단계에서 한 번 직접 확인한다. CI에는 넣지 않는다.
 
-**CI**: `main` push와 pull request에서 `windows-latest`로 설치, 타입 검사, 단위 테스트, 빌드, smoke 테스트를 실행한다. Node.js는 26.15.1로 고정하고 권한은 `contents: read`만 준다. 릴리즈는 포함하지 않는다.
+**CI**: `main` push와 pull request에서 `windows-latest`로 설치, 타입 검사, 단위 테스트, 빌드, smoke 테스트, 패키징, 런처 테스트를 실행한다. Node.js는 26.15.1로 고정하고 권한은 `contents: read`만 준다. 릴리즈는 포함하지 않는다.
 
 ## 10. 구현 순서와 완료 기준
 
@@ -321,13 +325,14 @@ db.pragma('foreign_keys = ON')
 
 ## 11. Windows 배포 기반
 
-런처의 상세 설계는 공통 영역 구현 후 `launcher.md`에 작성한다. 서버가 런처에 보장하는 것은 다음과 같다.
+런처의 상세 설계는 [launcher.md](launcher.md)에 있다. 서버가 런처에 보장하는 것은 다음과 같다.
 
 - 4장의 필수 환경 변수 세 개로 실행한다. 작업 폴더에는 의존하지 않는다. 런처는 지원하지 않는 변수를 제거하고 실행한다.
-- `GET /api/health`가 `app: "ops-desk"`로 응답하면 준비가 끝난 것이다.
+- `GET /api/health`가 응답하고 `app`, `version`, `instance`가 모두 맞으면 준비가 끝난 것이다.
+- `OPSDESK_EXIT_ON_STDIN_END=1`로 실행하면 stdin이 닫힐 때 요청을 마무리하고 DB를 닫은 뒤 종료 코드 0으로 끝난다.
 - 환경 값이나 DB 문제로 시작하지 못하면 종료 코드 1로 끝나고 원인이 stderr에 남는다.
 - 포트가 사용 중일 때는 종료 코드가 0일 수 있다. 시제품에서 확인했다. 런처는 종료 코드만으로 성공을 판단하지 않고 상태 확인 API를 기준으로 한다.
-- DB는 포트를 열기 전에 열린다. 런처는 서버를 새로 실행하기 전에 상태 확인 API로 이미 실행 중인지 먼저 확인한다.
+- DB는 포트를 열기 전에 열린다. 런처는 서버를 새로 실행하기 전에 데이터 경로를 기준으로 한 뮤텍스로 이미 실행 중인지 확인하고, 포트를 쓸 수 있는지도 확인한다.
 
 ## 12. Codex 검증 기록
 

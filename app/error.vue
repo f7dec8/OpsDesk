@@ -5,7 +5,7 @@ import type { NuxtError } from '#app'
 const props = defineProps<{ error: NuxtError }>()
 
 useHead({
-  title: 'Ops Desk',
+  title: windowTitle(),
   htmlAttrs: { lang: 'ko' },
 })
 

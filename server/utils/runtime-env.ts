@@ -1,10 +1,19 @@
 import { win32 } from 'node:path'
 
 /** `pnpm dev`가 사용하는 포트. package.json의 dev 명령과 같아야 한다. */
-export const DEV_PORT = 47831
+export const DEV_PORT = 47833
 
 /** 값이 있으면 Nitro가 HTTP 포트 대신 소켓이나 HTTPS로 열리는 변수 */
 export const UNSUPPORTED_ENV = ['NITRO_UNIX_SOCKET', 'NITRO_SSL_CERT', 'NITRO_SSL_KEY']
+
+/** 런처만 지정하는 변수 */
+const LAUNCHER_ENV = ['OPSDESK_EXIT_ON_STDIN_END', 'OPSDESK_INSTANCE_ID']
+
+/** 런처 없이 실행할 때 물려받으면 안 되는 변수를 뺀다. Windows의 환경 변수는 대소문자를 구분하지 않는다. */
+export function withoutInheritedEnv(env: Record<string, string | undefined>) {
+  const names = [...UNSUPPORTED_ENV, ...LAUNCHER_ENV]
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name.toUpperCase())))
+}
 
 /** 배포본의 환경 변수를 확인한다. 잘못된 값을 기본값으로 대신하지 않고 예외를 던진다. */
 export function readRuntimeEnv(env: Record<string, string | undefined>) {
